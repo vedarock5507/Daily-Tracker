@@ -172,10 +172,10 @@ html[data-swipe-dir="right"]::view-transition-new(root){animation-name:pdSlideIn
 
 .task-row{display:flex;align-items:center;gap:8px;padding:9px 2px;border-bottom:1px solid var(--line);}
 .task-row:last-of-type{border-bottom:none;}
-.checkbox{width:19px;height:19px;border-radius:6px;border:1.5px solid var(--muted);flex-shrink:0;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform 0.1s, background 0.15s ease, border-color 0.15s ease;}
+.checkbox{width:19px;height:19px;border-radius:6px;border:1.5px solid var(--muted);flex-shrink:0;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform 0.1s, background 0.15s ease, border-color 0.15s ease;position:relative;}
 .checkbox:active{transform:scale(0.85);}
-.checkbox.checked{background:var(--gold);border-color:var(--gold);}
-.checkbox.checked::after{content:'\2713';font-size:11px;color:var(--bg);font-weight:700;}
+.checkbox.checked{background:var(--gold)!important;border-color:var(--gold)!important;box-shadow:0 2px 12px #e0aa4a55;}
+.checkbox.checked::after{content:'';display:block;width:6px;height:11px;border:solid var(--bg);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px);transform-origin:center;}
 .task-label{font-size:0.8rem;flex:1;cursor:pointer;}
 .task-label .set-info{color:var(--muted);font-size:0.71rem;display:block;}
 .task-label.done{color:var(--muted);text-decoration:line-through;}
@@ -922,8 +922,8 @@ input:focus,textarea:focus,select:focus,.edit-input:focus,.quick-paste:focus{
   border-color:rgba(229,166,62,.72)!important;
   box-shadow:0 0 0 3px rgba(229,166,62,.10)!important;
 }
-.checkbox{border-color:rgba(255,255,255,.30)!important;background:rgba(255,255,255,.055)!important;}
-.checkbox.checked{border-color:var(--gold)!important;}
+.checkbox:not(.checked){border-color:rgba(255,255,255,.30)!important;background:rgba(255,255,255,.055)!important;}
+.checkbox.checked{border-color:var(--gold)!important;background:var(--gold)!important;}
 /* Keep glass surfaces readable rather than translucent-to-the-point-of-low-contrast. */
 .streak-card,.day-card,.study-card,.tracker-card,.reminder-card,.settings-panel,.study-command{
   background:linear-gradient(145deg,rgba(34,37,46,.97),rgba(19,22,28,.98))!important;
@@ -974,7 +974,8 @@ html[data-theme="light"] .settings-close,html[data-theme="light"] .appearance-op
 html[data-theme="light"] .files-rebuilt-panel{background:linear-gradient(160deg,#fffefa,#f1eee7)!important;color:#242321!important;border-color:rgba(36,35,33,.15)!important;}
 html[data-theme="light"] .files-hub-option{background:#f7f4ed!important;border-color:rgba(36,35,33,.13)!important;}
 html[data-theme="light"] .files-hub-icon{background:#ebe7df!important;border-color:rgba(36,35,33,.12)!important;}
-html[data-theme="light"] .checkbox{background:#f4f1eb!important;border-color:rgba(36,35,33,.28)!important;}
+html[data-theme="light"] .checkbox:not(.checked){background:#f4f1eb!important;border-color:rgba(36,35,33,.28)!important;}
+html[data-theme="light"] .checkbox.checked{background:var(--gold)!important;border-color:var(--gold)!important;}
 html[data-theme="light"] .task-row{border-color:rgba(36,35,33,.12)!important;}
 /* Launch / recovery copy should always be legible. */
 #launch small{color:#ddd7cc!important;}
@@ -1887,7 +1888,7 @@ function renderDayCard(iso, isToday){
     taskList.forEach(t=>{
       const done = !!(e.tasks && e.tasks[t.id]);
       const skipped=skippedWorkout.has(t.id);
-      const label=skipped?'Untitled':t.label;
+      const label=`${escapeFocusText(t.label)}${skipped?' <span class="set-info">Skipped in focus</span>':''}`;
       tasksHtml += `
         <div class="task-row">
           <div class="checkbox ${done?'checked':''}" data-action="task" data-date="${iso}" data-taskid="${t.id}"></div>
@@ -2060,15 +2061,32 @@ function renderMascot(todayIso){
 function escapeFocusText(value){
   return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 }
-function focusNow(){ return Math.max(0, Math.floor((Date.now()-focusState.startedAt)/1000)); }
+function focusNow(){
+  if(!focusState.startedAt) return Math.max(0, Number(focusState.elapsed)||0);
+  return Math.max(0, Math.floor((Date.now()-focusState.startedAt)/1000));
+}
 function focusUpdateClock(){
   if(!focusState.running) return;
+  // Date.now() keeps the stopwatch correct even when browser timers are throttled.
   focusState.elapsed=focusNow();
+  const value=fmtTime(focusState.elapsed);
   const el=document.getElementById('focusElapsed');
-  if(el) el.textContent=fmtTime(focusState.elapsed);
+  if(el) el.textContent=value;
   const bg=document.getElementById('focusBackgroundElapsed');
-  if(bg) bg.textContent=fmtTime(focusState.elapsed);
+  if(bg) bg.textContent=value;
 }
+document.addEventListener('visibilitychange',()=>{
+  if(focusState.mode && focusState.running){
+    focusUpdateClock();
+    if(!focusState.interval) focusState.interval=setInterval(focusUpdateClock,250);
+  }
+});
+window.addEventListener('pageshow',()=>{
+  if(focusState.mode && focusState.running){
+    focusUpdateClock();
+    if(!focusState.interval) focusState.interval=setInterval(focusUpdateClock,250);
+  }
+});
 function stopFocusClock(){
   clearInterval(focusState.interval);
   focusState.interval=null;
@@ -2100,12 +2118,15 @@ function renderSessionHistory(todayIso){
 }
 
 function startFocusClock(){
-  if(focusState.running) return;
-  focusState.startedAt=Date.now()-(focusState.elapsed*1000);
+  if(!focusState.mode || !focusState.current || focusState.running) return;
+  // The elapsed time is derived from the wall clock; the interval only redraws it.
+  // This keeps the stopwatch correct even when the browser throttles background timers.
+  const carried=Math.max(0,Number(focusState.elapsed)||0);
+  focusState.startedAt=Date.now()-(carried*1000);
   focusState.running=true;
-  focusUpdateClock();
   clearInterval(focusState.interval);
-  focusState.interval=setInterval(focusUpdateClock,1000);
+  focusState.interval=setInterval(focusUpdateClock,250);
+  focusUpdateClock();
 }
 function getFocusWorkoutQueue(){
   const today=isoDate(new Date());
@@ -2134,13 +2155,30 @@ function getFocusStudyQueue(){
   return queue;
 }
 function getFocusQueue(mode){ return mode==='workout' ? getFocusWorkoutQueue() : getFocusStudyQueue(); }
-function beginFocus(mode){
+async function beginFocus(mode){
+  // Finish/save any previous session before replacing its state.
   stopFocusClock();
-  recordFocusSession();
-  focusState={mode,queue:getFocusQueue(mode),current:null,startedAt:Date.now(),elapsed:0,running:false,interval:null,swipeBusy:false,sessionSaved:false,minimized:false};
-  focusState.current=focusState.queue.shift()||null;
-  startFocusClock();
-  render();
+  await recordFocusSession();
+
+  const queue=getFocusQueue(mode);
+  focusState={
+    mode,
+    queue,
+    current:queue.shift()||null,
+    startedAt:0,
+    elapsed:0,
+    running:false,
+    interval:null,
+    swipeBusy:false,
+    sessionSaved:false,
+    minimized:false,
+    token:(focusState.token||0)+1
+  };
+
+  // Render first so #focusElapsed exists, then start the clock.
+  await render();
+  if(focusState.current) startFocusClock();
+  focusUpdateClock();
 }
 async function completeFocusItem(item){
   const today=isoDate(new Date());
@@ -2148,6 +2186,9 @@ async function completeFocusItem(item){
     if(!entries[today]) entries[today]={tasks:{}};
     if(!entries[today].tasks) entries[today].tasks={};
     entries[today].tasks[item.taskId]=true;
+    if(Array.isArray(entries[today].focusSkippedWorkoutIds)){
+      entries[today].focusSkippedWorkoutIds=entries[today].focusSkippedWorkoutIds.filter(id=>id!==item.taskId);
+    }
     await saveEntries();
     patchEntryUI(today);
   }else{
@@ -2157,6 +2198,9 @@ async function completeFocusItem(item){
     if(idx<0) return;
     if(!subj.curriculum[idx].focusDoneDates) subj.curriculum[idx].focusDoneDates={};
     subj.curriculum[idx].focusDoneDates[today]=true;
+    if(Array.isArray(entries[today]?.focusSkippedStudyIds)){
+      entries[today].focusSkippedStudyIds=entries[today].focusSkippedStudyIds.filter(x=>!(x.subjectId===item.subjectId&&x.curriculumId===item.curriculumId));
+    }
     let advanced=0;
     while((subj.index||0)<subj.curriculum.length){
       const current=subj.curriculum[subj.index];
@@ -2176,10 +2220,12 @@ async function completeFocusItem(item){
 async function focusFinishCurrent(){
   if(!focusState.current || focusState.swipeBusy) return;
   focusState.swipeBusy=true;
+  const token=focusState.token;
   const item=focusState.current;
   const card=document.getElementById('focusCard');
   if(card) card.classList.add('swipe-right');
-  await new Promise(r=>setTimeout(r,160));
+  await new Promise(r=>setTimeout(r,180));
+  if(focusState.token!==token) return;
   await completeFocusItem(item);
   focusState.current=focusState.queue.shift()||null;
   focusState.swipeBusy=false;
@@ -2193,28 +2239,36 @@ async function focusFinishCurrent(){
 async function focusSkipCurrent(){
   if(!focusState.current || focusState.swipeBusy) return;
   focusState.swipeBusy=true;
+  const token=focusState.token;
   const card=document.getElementById('focusCard');
   if(card) card.classList.add('swipe-left');
   const item=focusState.current;
   const today=isoDate(new Date());
+
   if(!entries[today]) entries[today]={tasks:{}};
   if(item.type==='workout'){
     if(!entries[today].focusSkippedWorkoutIds) entries[today].focusSkippedWorkoutIds=[];
-    if(!entries[today].focusSkippedWorkoutIds.includes(item.taskId)) entries[today].focusSkippedWorkoutIds.push(item.taskId);
+    if(!entries[today].focusSkippedWorkoutIds.includes(item.taskId)){
+      entries[today].focusSkippedWorkoutIds.push(item.taskId);
+    }
   }else{
     if(!entries[today].focusSkippedStudyIds) entries[today].focusSkippedStudyIds=[];
     const marker={subjectId:item.subjectId,curriculumId:item.curriculumId};
-    if(!entries[today].focusSkippedStudyIds.some(x=>x.subjectId===marker.subjectId&&x.curriculumId===marker.curriculumId)) entries[today].focusSkippedStudyIds.push(marker);
+    if(!entries[today].focusSkippedStudyIds.some(x=>x.subjectId===marker.subjectId&&x.curriculumId===marker.curriculumId)){
+      entries[today].focusSkippedStudyIds.push(marker);
+    }
   }
-  if(!entries[today].focusUntitled) entries[today].focusUntitled=[];
-  entries[today].focusUntitled.push({mode:item.type,subjectId:item.subjectId||null,curriculumId:item.curriculumId||null,taskId:item.taskId||null});
   await saveEntries();
-  setTimeout(()=>{
-    focusState.current=focusState.queue.shift()||null;
-    focusState.swipeBusy=false;
-    if(!focusState.current){ stopFocusClock(); recordFocusSession(); beep(); }
-    refreshFocusOverlay();
-  },160);
+  await new Promise(r=>setTimeout(r,180));
+  if(focusState.token!==token) return;
+  focusState.current=focusState.queue.shift()||null;
+  focusState.swipeBusy=false;
+  if(!focusState.current){
+    stopFocusClock();
+    await recordFocusSession();
+    beep();
+  }
+  refreshFocusOverlay();
 }
 async function closeFocus(){
   stopFocusClock();
@@ -2231,6 +2285,8 @@ function refreshFocusOverlay(){
   if(!existing) return;
   existing.outerHTML=renderFocusOverlay();
   bindFocusControls();
+  // The DOM node was replaced, so immediately paint the current elapsed value.
+  focusUpdateClock();
 }
 function bindFocusControls(){
   document.querySelectorAll('[data-action="focus-complete"]').forEach(el=>{
@@ -2370,7 +2426,7 @@ function renderHome(){
     workoutRows = taskList.map(t=>{
       const done = !!(e.tasks && e.tasks[t.id]);
       const skipped=skippedWorkout.has(t.id);
-      const label=skipped?'Untitled':t.label;
+      const label=`${escapeFocusText(t.label)}${skipped?' <span class="set-info">Skipped in focus</span>':''}`;
       return `<div class="task-row">
         <div class="checkbox ${done?'checked':''}" data-action="task" data-date="${todayIso}" data-taskid="${t.id}"></div>
         <div class="task-label ${done?'done':''}" data-action="task" data-date="${todayIso}" data-taskid="${t.id}">${label}</div>
@@ -2388,7 +2444,7 @@ function renderHome(){
           <div class="checkbox ${done?'checked':''}" data-action="studydone" data-subject="${s.id}"></div>
           <div class="task-label ${done?'done':''}" data-action="studydone" data-subject="${s.id}">${s.name} session</div>
         </div>`;
-      }).join('') + (skippedStudyCount ? `<div class="task-row" style="border-bottom:none;"><div class="checkbox"></div><div class="task-label">Untitled${skippedStudyCount>1?` × ${skippedStudyCount}`:''}</div></div>` : '');
+      }).join('') + (skippedStudyCount ? `<div class="task-row" style="border-bottom:none;"><div class="checkbox"></div><div class="task-label"><span class="set-info">Skipped in focus${skippedStudyCount>1?` · ${skippedStudyCount} items`:''}</span></div></div>` : '');
 
   const foodTarget = Math.max(1, Number(settings.caloriesTarget)||1);
   const foodUsed = Math.max(0, Number(e.calories)||0);
