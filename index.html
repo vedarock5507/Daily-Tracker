@@ -1026,14 +1026,22 @@ html.instant .tabpane.active{animation:none!important}
 </div>
 
 <script>
+(function(){
+function show(m){var a=document.getElementById('app');if(a&&a.querySelector('.loading')){a.innerHTML='';var p=document.createElement('pre');p.style.cssText='white-space:pre-wrap;font-size:12px;padding:20px;color:#f5f1e9';p.textContent='Daily Rhythm hit an error while starting:\n\n'+m+'\n\nScreenshot this and send it to Claude.';a.appendChild(p);var l=document.getElementById('launch');if(l)l.classList.add('out');}}
+window.addEventListener('error',function(e){show((e.message||'')+(e.filename?'\n'+e.filename.split('/').pop()+':'+e.lineno:''));});
+window.addEventListener('unhandledrejection',function(e){show(String(e.reason&&e.reason.stack||e.reason));});
+setTimeout(function(){var a=document.getElementById('app'),l=document.getElementById('launch');if(a&&a.querySelector('.loading')&&l)l.classList.add('out');},4000);
+})();
+</script>
+<script>
 const DAY_META = [
-  {name:'Monday',    type:'Strength A',    tag:'strength'},
-  {name:'Tuesday',   type:'Cardio + Core', tag:'cardio'},
-  {name:'Wednesday', type:'Strength B',    tag:'strength'},
-  {name:'Thursday',  type:'Active Recovery', tag:'recovery'},
-  {name:'Friday',    type:'Strength A',    tag:'strength'},
-  {name:'Saturday',  type:'Cardio + Core', tag:'cardio'},
-  {name:'Sunday',    type:'Mobility + Recovery', tag:'recovery'},
+  {name:'Monday',    type:'Push + Minimums',    tag:'strength'},
+  {name:'Tuesday',   type:'Pull + Arms', tag:'strength'},
+  {name:'Wednesday', type:'Legs + Abs',    tag:'strength'},
+  {name:'Thursday',  type:'Push + Shoulders', tag:'strength'},
+  {name:'Friday',    type:'Pull + Back',    tag:'strength'},
+  {name:'Saturday',  type:'Thor Arms Day', tag:'strength'},
+  {name:'Sunday',    type:'Recovery', tag:'recovery'},
 ];
 
 const TASKS = [
@@ -1140,13 +1148,4 @@ const AI_CURRICULUM = [
 /* Quantum/Math curriculum — physics-first, day-sized chunks.
    Starts right after Class 11 Math Ch.1 (Sets), which is already done. */
 const QUANTUM_CURRICULUM = [
-  {phase:'Math', label:'Relations & functions — types, domain/range', source:'physicswallah class 11'},
-  {phase:'Math', label:'Trigonometric functions — the unit circle & identities', source:'physicswallah class 11'},
-  {phase:'Math', label:'Trig — graphs of sin/cos/tan (this matters again for waves)', source:'physicswallah class 11'},
-  {phase:'Physics', label:'Units & measurement — dimensional analysis'},
-  {phase:'Physics', label:'Motion in a straight line — position, velocity, acceleration'},
-  {phase:'Physics', label:'Motion in a straight line — v-t & x-t graphs + problems'},
-  {phase:'Physics', label:'Motion in a plane — vectors & projectile motion'},
-  {phase:'Math', label:'Straight lines — slope & equations (supports physics graphs)', source:'physicswallah class 11'},
-  {phase:'Math', label:'Limits — intuition & NCERT problems', source:'physicswallah class 11'},
-  {phase
+  {phase:'Math', label:'Relation
