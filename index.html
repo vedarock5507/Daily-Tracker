@@ -1003,6 +1003,49 @@ html.instant .tabpane.active{animation:none!important}
 .study-finish-btn:active{transform:scale(.97)}
 .nav-btn{min-width:0}
 </style>
+<style id="rhythm-year-css">
+:root{--yc-empty:rgba(255,255,255,.07)}
+html[data-theme="light"]{--yc-empty:rgba(74,62,44,.10)}
+.year-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;padding:4px 2px 8px}
+.year-grid{display:grid;grid-template-rows:repeat(7,11px);grid-auto-flow:column;grid-auto-columns:11px;gap:3px;width:max-content}
+.yc{display:block;width:11px;height:11px;border-radius:3px;background:var(--yc-empty);cursor:pointer}
+.yc.blank{background:transparent;cursor:default}
+.yc.future{opacity:.45}
+.yc.part{background:rgba(229,166,62,.30)}
+.yc.ok{background:var(--gold);opacity:.8}
+.yc.strong{background:var(--gold-soft,#f5bf62);box-shadow:0 0 8px rgba(229,166,62,.75)}
+.yc.today{outline:1.5px solid var(--text);outline-offset:1px}
+.year-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.6rem;color:var(--muted);margin-top:4px}
+.year-legend span{display:inline-flex;align-items:center;gap:4px}
+</style>
+<style id="rhythm-cool-css">
+body::after{content:"";position:fixed;inset:-20%;z-index:-1;pointer-events:none;background:radial-gradient(40% 30% at 20% 12%,rgba(229,166,62,.13),transparent 62%),radial-gradient(35% 26% at 85% 72%,rgba(192,94,55,.11),transparent 62%);animation:auroraDrift 20s ease-in-out infinite alternate}
+html[data-theme="light"] body::after{opacity:.5}
+@keyframes auroraDrift{to{transform:translate(5%,4%) scale(1.1)}}
+.progress-fill{position:relative;overflow:hidden;background:linear-gradient(90deg,var(--gold),var(--gold-soft,#f5bf62))}
+.progress-fill::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.4),transparent);transform:translateX(-100%);animation:fillShimmer 2.8s ease-in-out infinite}
+@keyframes fillShimmer{to{transform:translateX(100%)}}
+.btn-primary{background:linear-gradient(135deg,var(--gold-soft,#f5bf62),var(--gold))}
+@keyframes riseIn{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:no-preference){
+.tabpane.active>*{animation:riseIn .5s cubic-bezier(.2,.8,.2,1) backwards}
+.tabpane.active>*:nth-child(1){animation-delay:0ms}.tabpane.active>*:nth-child(2){animation-delay:45ms}.tabpane.active>*:nth-child(3){animation-delay:90ms}.tabpane.active>*:nth-child(4){animation-delay:135ms}.tabpane.active>*:nth-child(5){animation-delay:180ms}.tabpane.active>*:nth-child(6){animation-delay:225ms}.tabpane.active>*:nth-child(7){animation-delay:270ms}.tabpane.active>*:nth-child(8){animation-delay:315ms}.tabpane.active>*:nth-child(9){animation-delay:360ms}.tabpane.active>*:nth-child(10){animation-delay:405ms}.tabpane.active>*:nth-child(11){animation-delay:450ms}.tabpane.active>*:nth-child(12){animation-delay:495ms}
+html.instant .tabpane.active>*{animation:none!important}
+}
+@media (prefers-reduced-motion:reduce){body::after,.progress-fill::after{animation:none}}
+.wr-grade{width:64px;height:64px;flex:0 0 64px;border-radius:18px;display:grid;place-items:center;font:700 2rem 'Space Grotesk',sans-serif;background:linear-gradient(145deg,var(--gold-soft,#f5bf62),var(--gold));color:#17120a;box-shadow:0 0 26px rgba(229,166,62,.35)}
+.wr-grade.gS{box-shadow:0 0 38px rgba(229,166,62,.8);animation:gradeGlow 2.4s ease-in-out infinite alternate}
+.wr-grade.gD{background:var(--yc-empty);color:var(--muted);box-shadow:none}
+@keyframes gradeGlow{to{box-shadow:0 0 52px rgba(229,166,62,1)}}
+.wr-dots{display:flex;gap:6px;margin:12px 0 4px}
+.wr-dot{flex:1;height:26px;border-radius:8px;display:grid;place-items:center;font-size:.62rem;background:var(--yc-empty);color:var(--muted)}
+.wr-dot.on{background:var(--gold);color:#17120a;font-weight:700}
+.wr-bar{display:grid;grid-template-columns:62px 1fr 30px;gap:8px;align-items:center;font-size:.68rem;color:var(--muted);margin-top:8px}
+.wr-bar .progress-track{margin:0}.wr-bar b{color:var(--text);text-align:right}
+.confetti-box{position:fixed;left:50%;top:70px;z-index:9998;pointer-events:none}
+.confetti-box i{position:absolute;width:7px;height:11px;border-radius:2px;animation:confFall 1.5s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes confFall{0%{transform:translate(0,0) rotate(0);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(var(--r));opacity:0}}
+</style>
 </head>
 <body>
 <div id="launch"><div class="launch-logo"><i></i><i></i><i></i></div><small>Daily rhythm</small></div>
@@ -2552,11 +2595,12 @@ function celebrate(text){
   if(navigator.vibrate) navigator.vibrate([12,40,12]);
   setTimeout(()=>t.classList.add('out'),1700);
   setTimeout(()=>t.remove(),2200);
+  if(/LEVEL|Bare minimum/.test(text)) burst();
 }
 async function renderInstant(){
   document.documentElement.classList.add('instant');
   try{ await performRender(); }
-  finally{ requestAnimationFrame(()=>document.documentElement.classList.remove('instant')); }
+  finally{ requestAnimationFrame(()=>document.documentElement.classList.remove('instant')); xpCheck(); }
 }
 function updateMascotBubble(){
   const tmp = document.createElement('div');
@@ -2687,6 +2731,135 @@ async function loadThorPlan(){
   await renderInstant();
 }
 
+let xpSeenLevel = null, xpMinDay = null;
+async function loadXp(){ const v = await storageGet('tracker:xplevel'); xpSeenLevel = (v==null||v==='') ? null : parseInt(v,10); }
+function xpForDay(iso){
+  const e = entries[iso] || {};
+  let xp = 0;
+  Object.keys(e.tasks||{}).forEach(id=>{ if(e.tasks[id]) xp += String(id).startsWith('min_') ? 15 : 10; });
+  Object.keys(e.study||{}).forEach(k=>{ if(e.study[k]) xp += 30; });
+  Object.keys(e.studyExtra||{}).forEach(k=>{ xp += 30*(e.studyExtra[k]||0); });
+  xp += 30*(camera.done[iso]||0) + 20*(camera.shoots[iso]||0) + 20*(camera.edits[iso]||0);
+  if(minimumDone(iso)) xp += 50;
+  return xp;
+}
+function computeXP(){
+  const days = new Set([...Object.keys(entries||{}), ...Object.keys(camera.done||{}), ...Object.keys(camera.shoots||{}), ...Object.keys(camera.edits||{})]);
+  let total = 0;
+  days.forEach(d=>{ total += xpForDay(d); });
+  return {total, today: xpForDay(isoDate(new Date()))};
+}
+function xpTitle(l){ return l>=20?'Legend':l>=16?'Titan':l>=12?'Thor in training':l>=8?'Warrior':l>=5?'Grinder':l>=3?'Apprentice':'Rookie'; }
+function xpLevelInfo(total){
+  const lvl = Math.floor(Math.sqrt(total/100)) + 1;
+  const base = 100*(lvl-1)*(lvl-1), next = 100*lvl*lvl;
+  return {lvl, base, next, into:total-base, span:next-base, pct:Math.round((total-base)/(next-base)*100), title:xpTitle(lvl)};
+}
+function renderXpCard(){
+  const x = computeXP(), i = xpLevelInfo(x.total);
+  return `<div class="day-card" style="margin:12px 0;padding:14px 16px;">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+      <div><span class="streak-num" id="xpLevel" style="font-size:1.5rem;">Lv ${i.lvl}</span> <span class="streak-label" id="xpTitle">${i.title}</span></div>
+      <div class="streak-label" id="xpToday">+${x.today} XP today</div>
+    </div>
+    <div class="progress-track" style="margin-top:10px;"><div class="progress-fill" id="xpFill" style="width:${i.pct}%;"></div></div>
+    <div class="progress-label" style="margin-bottom:0;"><span id="xpText">${i.into} / ${i.span} XP</span><span id="xpNext">Lv ${i.lvl+1} next</span></div>
+  </div>`;
+}
+function updateXpUI(x,i){
+  const set=(id,t)=>{const el=document.getElementById(id);if(el)el.textContent=t;};
+  set('xpLevel','Lv '+i.lvl); set('xpTitle',i.title); set('xpToday','+'+x.today+' XP today');
+  set('xpText',i.into+' / '+i.span+' XP'); set('xpNext','Lv '+(i.lvl+1)+' next');
+  const f=document.getElementById('xpFill'); if(f) f.style.width=i.pct+'%';
+}
+async function xpCheck(){
+  const x = computeXP(), i = xpLevelInfo(x.total);
+  updateXpUI(x,i);
+  const iso = isoDate(new Date()), minNow = minimumDone(iso);
+  if(xpMinDay===null) xpMinDay = minNow ? iso : '';
+  else if(minNow && xpMinDay!==iso){ xpMinDay = iso; celebrate('\u{1F525} Bare minimum done \u00b7 +50 XP'); }
+  else if(!minNow && xpMinDay===iso) xpMinDay = '';
+  if(xpSeenLevel===null || i.lvl<xpSeenLevel){ xpSeenLevel = i.lvl; await storageSet('tracker:xplevel', String(i.lvl)); return; }
+  if(i.lvl>xpSeenLevel){
+    xpSeenLevel = i.lvl; await storageSet('tracker:xplevel', String(i.lvl));
+    setTimeout(()=>celebrate('\u26A1 LEVEL '+i.lvl+' \u00b7 '+i.title),1500);
+  }
+}
+
+function renderYearCard(){
+  if(!settings.yearStart){ settings.yearStart = isoDate(new Date()); saveSettings(); }
+  const start = settings.yearStart, today = isoDate(new Date());
+  const off = weekdayIndex(start), total = 365, cols = Math.ceil((off+total)/7);
+  let cells = '', done = 0, run = 0, best = 0;
+  for(let c=0;c<cols*7;c++){
+    const idx = c-off;
+    if(idx<0 || idx>=total){ cells += '<i class="yc blank"></i>'; continue; }
+    const iso = addDays(start,idx);
+    let cls = 'yc';
+    if(iso>today) cls += ' future';
+    else if(dayComplete(iso)){ done++; run++; best = Math.max(best,run); cls += xpForDay(iso)>=200 ? ' strong' : ' ok'; }
+    else { run = 0; if(xpForDay(iso)>0) cls += ' part'; }
+    if(iso===today) cls += ' today';
+    cells += `<i class="${cls}" data-rx="year-cell" data-date="${iso}"></i>`;
+  }
+  const diff = Math.round((new Date(today+'T00:00:00')-new Date(start+'T00:00:00'))/86400000);
+  const label = diff<0 ? `Starts in ${-diff} day${diff===-1?'':'s'}` : diff>=total ? 'Year complete' : `Day ${diff+1} of ${total}`;
+  return `<div class="day-card" style="margin:12px 0;padding:14px 16px;">
+    <div class="day-head"><span class="day-name">Your lock-in year</span><span class="type-tag" style="background:#e5a63e22;color:var(--gold);">${label}</span></div>
+    <div class="year-scroll" id="yearScroll"><div class="year-grid">${cells}</div></div>
+    <div class="year-legend"><span><i class="yc"></i> none</span><span><i class="yc part"></i> some</span><span><i class="yc ok"></i> minimum</span><span><i class="yc strong"></i> big day</span></div>
+    <div class="progress-label" style="margin:8px 0 0;"><span>${done} days locked in</span><span>best run ${best}</span></div>
+    <div class="reminder-row" style="margin:10px 0 0;"><label style="font-size:.7rem;">Year starts</label><input class="edit-input" type="date" value="${start}" data-rx-year-start style="width:140px;"></div>
+  </div>`;
+}
+function scrollYearGrid(){
+  try{
+    const sc = document.getElementById('yearScroll'); if(!sc || !sc.clientWidth) return;
+    const t = sc.querySelector('.today'); if(!t) return;
+    sc.scrollLeft += t.getBoundingClientRect().left - sc.getBoundingClientRect().left - sc.clientWidth + 40;
+  }catch(e){}
+}
+
+function weekStats(endIso){
+  const days=[];
+  for(let i=6;i>=0;i--){ const iso=addDays(endIso,-i); days.push({iso,ok:dayComplete(iso),xp:xpForDay(iso),m:minimumStatus(iso)}); }
+  const c=k=>days.filter(d=>d.m[k]).length;
+  return {days,locked:days.filter(d=>d.ok).length,study:c('study'),workout:c('workout'),cinema:c('cinema'),xp:days.reduce((n,d)=>n+d.xp,0)};
+}
+function renderWeeklyReview(){
+  const today=isoDate(new Date());
+  const w=weekStats(today), prev=weekStats(addDays(today,-7));
+  const grade=['D','D','D','D','C','B','A','S'][w.locked];
+  const pillars=[['study','Study'],['workout','Workout'],['cinema','Camera']];
+  const weak=pillars.slice().sort((a,b)=>w[a[0]]-w[b[0]])[0];
+  const msgs={S:'Perfect week. Nothing slipped. Protect it.',A:'One slip. Still dangerous.',B:'Solid. Fix one pillar and this becomes an A.',C:'Half the week locked in. Push your weak pillar.',D:'Fresh start. Hit the bare minimum tomorrow and rebuild.'};
+  const weakLine = w[weak[0]]<7 ? ` Weakest: ${weak[1]} (${w[weak[0]]}/7).` : '';
+  const delta=w.xp-prev.xp;
+  const dots=w.days.map(d=>`<span class="wr-dot ${d.ok?'on':''}">${['M','T','W','T','F','S','S'][weekdayIndex(d.iso)]}</span>`).join('');
+  const bars=pillars.map(([k,n])=>`<div class="wr-bar"><span>${n}</span><div class="progress-track"><div class="progress-fill" style="width:${Math.round(w[k]/7*100)}%;"></div></div><b>${w[k]}/7</b></div>`).join('');
+  return `<div class="day-card" style="margin:12px 0;padding:14px 16px;">
+    <div class="day-head"><span class="day-name">Weekly review</span><span class="type-tag" style="background:#e5a63e22;color:var(--gold);">last 7 days</span></div>
+    <div style="display:flex;gap:14px;align-items:center;">
+      <div class="wr-grade g${grade}">${grade}</div>
+      <div style="min-width:0;"><div style="font-weight:700;font-size:.9rem;">${w.locked}/7 days locked in</div><div class="note" style="margin:3px 0 0;">${msgs[grade]}${weakLine}</div></div>
+    </div>
+    <div class="wr-dots">${dots}</div>
+    ${bars}
+    <div class="progress-label" style="margin:10px 0 0;"><span>${w.xp} XP this week</span><span>${delta>=0?'+':''}${delta} vs last week</span></div>
+  </div>`;
+}
+function burst(){
+  if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box=document.createElement('div'); box.className='confetti-box';
+  const colors=['#f5bf62','#e5a63e','#c05e37','#3f8a76','#fffaf0'];
+  for(let i=0;i<30;i++){
+    const c=document.createElement('i');
+    c.style.cssText=`background:${colors[i%5]};--dx:${Math.round(Math.random()*340-170)}px;--dy:${Math.round(180+Math.random()*260)}px;--r:${Math.round(Math.random()*1000-500)}deg;animation-delay:${Math.round(Math.random()*160)}ms`;
+    box.appendChild(c);
+  }
+  document.body.appendChild(box); setTimeout(()=>box.remove(),2000);
+}
+
 function initRhythmEvents(){
   document.addEventListener('click', ev=>{
     const el = ev.target.closest && ev.target.closest('[data-rx]');
@@ -2697,12 +2870,19 @@ function initRhythmEvents(){
     else if(a==='study-undo') studyUndo(el.dataset.subject);
     else if(a==='load-mbbs-plan') loadMbbsPlan();
     else if(a==='load-thor-plan') loadThorPlan();
+    else if(a==='year-cell'){ selectedCalDate = el.dataset.date; calMonth = new Date(el.dataset.date+'T00:00:00'); activeTab = 'calendar'; render(); }
     else if(a==='cam-learn') camLearn();
     else if(a==='cam-undo') camUndo();
     else if(a==='cam-count') camCount(el.dataset.kind, parseInt(el.dataset.d,10)||0);
     else if(a==='cam-search') studyWebSearch(el.dataset.label);
     else if(a==='cam-video') studyVideoExplain(el.dataset.label,'photography tutorial');
   });
+  document.addEventListener('change', ev=>{
+    const el = ev.target.closest && ev.target.closest('[data-rx-year-start]');
+    if(!el || !el.value) return;
+    settings.yearStart = el.value; saveSettings(); renderInstant();
+  });
+  document.addEventListener('click', ev=>{ if(ev.target.closest && ev.target.closest('.checkbox') && navigator.vibrate) navigator.vibrate(8); }, true);
   let noteTimer=null;
   document.addEventListener('input', ev=>{
     const el = ev.target.closest && ev.target.closest('[data-rx-note]');
@@ -2866,6 +3046,9 @@ function renderHome(){
       </div>
       <div class="streak-note">${sf.line}</div>
     </div>
+    ${renderXpCard()}
+    ${renderYearCard()}
+    ${renderWeeklyReview()}
     ${redBanner}
     ${aiUsageWarningBanner()}
     ${renderMinimumCard(todayIso)}
@@ -4731,6 +4914,7 @@ async function performRender(){
     </div>
   `;
   attachHandlers();
+  scrollYearGrid();
 }
 
 function goToDay(delta){
@@ -4756,6 +4940,7 @@ function patchEntryUI(date){
     if(value) value.textContent=entry.water||0;
   });
   refreshBuddy();
+  xpCheck();
 }
 function patchStudyUI(subjectId){
   const done=!!(entries[isoDate(new Date())]?.study?.[subjectId]);
@@ -6095,6 +6280,7 @@ function forceSetupStartupFlag(){
     await bootStep('AI usage',loadAiUsage,()=>{aiUsage={date:null,count:0};});
     await bootStep('study notes',loadStudyNotes,()=>{studyNotes={};});
     await bootStep('camera',loadCamera,()=>{});
+    await bootStep('xp',loadXp,()=>{});
     await bootStep('study files',loadStudyFiles,()=>{studyFiles=[];});
     await bootStep('long-term library',loadLibraryData,()=>{librarySubjects=[];libraryNotes={};});
     await bootStep('library normalization',normalizeLibraryData,()=>{});
@@ -6118,6 +6304,7 @@ function forceSetupStartupFlag(){
     }
     initTabSwipe();
     initRhythmEvents();
+    xpCheck();
     scheduleReminderCheck();
   }catch(error){
     console.error('Daily Rhythm startup non-fatal error:',error);
