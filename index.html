@@ -1584,6 +1584,7 @@ async function storageGet(key){
   }catch(e){return storageValue;}
 }
 async function storageSet(key,value){
+  try{ rhythmOnWrite(key,value); }catch(e){}
   // Write to localStorage as well as the optional artifact storage so the app
   // remains persistent when reopened from a file:// preview.
   try{localStorage.setItem(key,value);}catch(e){}
@@ -2859,6 +2860,243 @@ function burst(){
   document.body.appendChild(box); setTimeout(()=>box.remove(),2000);
 }
 
+const DEFAULT_SYNC_URL = 'https://daily-rhythm-sync.vedasai-ekansh.workers.dev';
+const SYNC_KEYS = ['tracker:entries','tracker:taskoverrides','tracker:customtrackers','tracker:settings','tracker:savedmeals','tracker:subjects','tracker:studynotes','tracker:studyfiles','tracker:librarysubjects','tracker:librarynotes','tracker:camera'];
+let syncApplying=false, syncReady=false, syncTimer=null, syncBusy=false, syncAgain=false, entryDaySnap=new Map();
+const lsGet=(k,f)=>{try{return safeJsonParse(localStorage.getItem(k),f);}catch(e){return f;}};
+function syncCfg(){
+  let code='',url=DEFAULT_SYNC_URL;
+  try{ code=localStorage.getItem('rhythm-sync-code')||''; url=localStorage.getItem('rhythm-sync-url')||DEFAULT_SYNC_URL; }catch(e){}
+  return {code,url:url.replace(/\/+$/,'')};
+}
+function normCode(c){ return String(c||'').toLowerCase().replace(/[^a-z0-9]/g,''); }
+function fmtCode(c){ return c.replace(/(.{4})(?=.)/g,'$1-'); }
+function genCode(){ const a='abcdefghjkmnpqrstuvwxyz23456789', b=new Uint8Array(20); crypto.getRandomValues(b); return Array.from(b,x=>a[x%a.length]).join(''); }
+async function syncId(code){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rhythm-v1:'+code));
+  return Array.from(new Uint8Array(buf),b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function syncHttp(method,url,body){
+  const ctl=new AbortController(), t=setTimeout(()=>ctl.abort(),15000);
+  try{
+    const res = await fetch(url,{method,body,headers:body?{'Content-Type':'application/json'}:undefined,cache:'no-store',signal:ctl.signal});
+    if(res.status===404) return null;
+    if(!res.ok) throw new Error('Server said '+res.status);
+    return method==='GET' ? await res.json() : true;
+  }catch(e){ if(e&&e.name==='AbortError') throw new Error('timed out'); throw e; }
+  finally{ clearTimeout(t); }
+}
+function stable(o){
+  if(o && typeof o==='object'){
+    if(Array.isArray(o)) return '['+o.map(stable).join(',')+']';
+    return '{'+Object.keys(o).sort().map(k=>JSON.stringify(k)+':'+stable(o[k])).join(',')+'}';
+  }
+  return JSON.stringify(o);
+}
+const canon = v => stable(safeJsonParse(v,v));
+const canonData = p => stable(Object.keys(p.data||{}).sort().map(k=>[k,canon(p.data[k])]));
+function snapshotEntries(){ return new Map(Object.keys(entries||{}).map(d=>[d,JSON.stringify(entries[d])])); }
+function stampEntryDays(v){
+  const obj=safeJsonParse(v,{}), dt=lsGet('rhythm-dt',{}), now=Date.now(); let ch=false;
+  Object.keys(obj).forEach(d=>{ const x=JSON.stringify(obj[d]); if(entryDaySnap.get(d)!==x){ entryDaySnap.set(d,x); dt[d]=now; ch=true; } });
+  if(ch) localStorage.setItem('rhythm-dt',JSON.stringify(dt));
+}
+function rhythmOnWrite(key,value){
+  if(syncApplying || !syncReady || !SYNC_KEYS.includes(key)) return;
+  const mt=lsGet('rhythm-mt',{}); mt[key]=Date.now(); localStorage.setItem('rhythm-mt',JSON.stringify(mt));
+  if(key==='tracker:entries') stampEntryDays(value);
+  if(syncCfg().code) scheduleSync();
+}
+function scheduleSync(ms){ clearTimeout(syncTimer); if(syncCfg().code) syncTimer=setTimeout(syncNow, ms||15000); }
+function setSyncStatus(t){ window.__syncStatus=t; const el=document.getElementById('syncStatus'); if(el) el.textContent=t; }
+async function withLocalFiles(v){
+  const loc=safeJsonParse(await storageGet('tracker:studyfiles'),[]);
+  const files=(Array.isArray(loc)?loc:[]).filter(x=>x&&x.kind==='file');
+  const arr=safeJsonParse(v,[]);
+  return JSON.stringify((Array.isArray(arr)?arr:[]).concat(files));
+}
+async function syncBuildLocal(){
+  const data={};
+  for(const k of SYNC_KEYS){
+    let v=await storageGet(k); if(v==null) continue;
+    if(k==='tracker:studyfiles'){ const a=safeJsonParse(v,[]); v=JSON.stringify((Array.isArray(a)?a:[]).filter(x=>x&&x.kind!=='file')); }
+    data[k]=v;
+  }
+  return {v:1,data,mt:lsGet('rhythm-mt',{}),dt:lsGet('rhythm-dt',{})};
+}
+function mergeEntries(lv,rv,ldt,rdt){
+  const l=safeJsonParse(lv,{}), r=safeJsonParse(rv,{}), out=Object.assign({},l);
+  Object.keys(r).forEach(d=>{
+    if(!(d in l)){ out[d]=r[d]; return; }
+    const a=JSON.stringify(l[d]), b=JSON.stringify(r[d]);
+    if(a!==b){ const lt=ldt[d]||0, rt=rdt[d]||0; if(rt>lt || (rt===lt && b.length>a.length)) out[d]=r[d]; }
+  });
+  return JSON.stringify(out);
+}
+function mergeNotes(lv,rv,lt,rt){
+  const l=safeJsonParse(lv,{}), r=safeJsonParse(rv,{});
+  return JSON.stringify(rt>lt ? Object.assign({},l,r) : Object.assign({},r,l));
+}
+function syncMerge(L,R){
+  const out={v:1,data:{},mt:{},dt:{}}, apply=[];
+  new Set([...Object.keys(L.dt||{}),...Object.keys(R.dt||{})]).forEach(d=>{ out.dt[d]=Math.max((L.dt||{})[d]||0,(R.dt||{})[d]||0); });
+  new Set([...Object.keys(L.data),...Object.keys(R.data)]).forEach(k=>{
+    const lv=L.data[k], rv=R.data[k], lt=(L.mt||{})[k]||0, rt=(R.mt||{})[k]||0;
+    let win;
+    if(lv==null) win=rv; else if(rv==null) win=lv; else if(lv===rv) win=lv;
+    else if(k==='tracker:entries') win=mergeEntries(lv,rv,L.dt||{},R.dt||{});
+    else if(k==='tracker:studynotes') win=mergeNotes(lv,rv,lt,rt);
+    else win = rt>lt ? rv : lv;
+    out.data[k]=win; out.mt[k]=Math.max(lt,rt);
+    if(lv==null || canon(win)!==canon(lv)) apply.push(k);
+  });
+  return {payload:out,apply};
+}
+async function syncReload(keys){
+  const L={'tracker:entries':loadEntries,'tracker:taskoverrides':loadTaskOverrides,'tracker:customtrackers':loadCustomTrackers,'tracker:settings':loadSettings,'tracker:savedmeals':loadSavedMeals,'tracker:subjects':loadSubjects,'tracker:studynotes':loadStudyNotes,'tracker:studyfiles':loadStudyFiles,'tracker:librarysubjects':loadLibraryData,'tracker:librarynotes':loadLibraryData,'tracker:camera':loadCamera};
+  const done=new Set();
+  for(const k of keys){ const f=L[k]; if(f && !done.has(f)){ done.add(f); try{ await f(); }catch(e){ console.warn('reload failed',k,e); } } }
+  entryDaySnap=snapshotEntries();
+}
+function rerenderWhenIdle(n){
+  n=n||0; const a=document.activeElement;
+  if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && n<12){ setTimeout(()=>rerenderWhenIdle(n+1),4000); return; }
+  renderInstant();
+}
+async function syncApply(merged,keys){
+  syncApplying=true;
+  try{
+    for(const k of keys){
+      let v=merged.data[k];
+      if(k==='tracker:studyfiles') v=await withLocalFiles(v);
+      await storageSet(k,v);
+    }
+    localStorage.setItem('rhythm-mt',JSON.stringify(merged.mt)); localStorage.setItem('rhythm-dt',JSON.stringify(merged.dt));
+    await syncReload(keys);
+  } finally { syncApplying=false; }
+  rerenderWhenIdle();
+}
+async function syncNow(){
+  const cfg=syncCfg(); if(!cfg.code || !syncReady) return;
+  if(syncBusy){ syncAgain=true; return; }
+  syncBusy=true; setSyncStatus('Syncing...');
+  try{
+    const url=cfg.url+'/sync/'+(await syncId(cfg.code));
+    const remote=await syncHttp('GET',url);
+    const local=await syncBuildLocal();
+    let merged=local, keys=[];
+    if(remote && remote.data){ const r=syncMerge(local,remote); merged=r.payload; keys=r.apply; }
+    if(keys.length) await syncApply(merged,keys);
+    if(!remote || !remote.data || canonData(merged)!==canonData(remote)) await syncHttp('PUT',url,JSON.stringify(merged));
+    setSyncStatus('Synced '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
+  }catch(e){ setSyncStatus('Not synced: '+(e&&e.message||e)); }
+  finally{ syncBusy=false; if(syncAgain){ syncAgain=false; scheduleSync(2000); } }
+}
+async function exportBackup(tag){
+  const data={};
+  for(const k of SYNC_KEYS){ const v=await storageGet(k); if(v!=null) data[k]=v; }
+  const blob=new Blob([JSON.stringify({app:'daily-rhythm',v:1,exportedAt:new Date().toISOString(),data})],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='daily-rhythm-'+(tag||'backup')+'-'+isoDate(new Date())+'.json';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+function importBackupPick(){
+  const inp=document.createElement('input'); inp.type='file'; inp.accept='application/json,.json';
+  inp.onchange=async()=>{
+    const f=inp.files&&inp.files[0]; if(!f) return;
+    try{
+      const obj=JSON.parse(await f.text());
+      if(!obj||obj.app!=='daily-rhythm'||!obj.data) throw new Error('not a Daily Rhythm backup');
+      if(!confirm('Replace everything on this device with this backup?')) return;
+      const keys=Object.keys(obj.data).filter(k=>SYNC_KEYS.includes(k));
+      for(const k of keys) await storageSet(k,obj.data[k]);
+      await syncReload(keys); celebrate('\u2713 Backup restored'); rerenderWhenIdle();
+    }catch(e){ alert('Could not import: '+(e&&e.message||e)); }
+  };
+  inp.click();
+}
+async function syncConnect(rawCode){
+  const code=normCode(rawCode);
+  if(code.length<16){ alert('That code looks too short. Codes made by this app are 20 characters.'); return; }
+  if(!(window.crypto && crypto.subtle)){ alert('Sync needs the https version of the app (your GitHub Pages link), not a local file.'); return; }
+  const u=((document.getElementById('syncUrlInput')||{}).value||'').trim(); if(u) localStorage.setItem('rhythm-sync-url',u);
+  const cfg=syncCfg();
+  try{
+    const remote=await syncHttp('GET',cfg.url+'/sync/'+(await syncId(code)));
+    if(remote && remote.data && Object.keys(remote.data).length){
+      if(!confirm('This code already has saved data in the cloud.\n\nOK = replace this device with the cloud copy (a backup of this device downloads first).\nCancel = stop.')) return;
+      await exportBackup('before-sync');
+      syncApplying=true;
+      try{
+        for(const k of SYNC_KEYS){ if(remote.data[k]==null) continue; let v=remote.data[k]; if(k==='tracker:studyfiles') v=await withLocalFiles(v); await storageSet(k,v); }
+        localStorage.setItem('rhythm-mt',JSON.stringify(remote.mt||{})); localStorage.setItem('rhythm-dt',JSON.stringify(remote.dt||{}));
+        await syncReload(SYNC_KEYS);
+      } finally { syncApplying=false; }
+    }
+    localStorage.setItem('rhythm-sync-code',code);
+    await syncNow();
+    await renderInstant();
+    celebrate('\u2601 Sync is on');
+  }catch(e){ alert('Could not reach the sync server: '+(e&&e.message||e)); }
+}
+async function syncCreate(){ await syncConnect(genCode()); }
+async function syncConnectFromInput(){ await syncConnect((document.getElementById('syncCodeInput')||{}).value); }
+async function syncOff(){
+  if(!confirm('Turn off sync on this device? Your data stays here, and the cloud copy stays too.')) return;
+  localStorage.removeItem('rhythm-sync-code'); setSyncStatus(''); await renderInstant();
+}
+async function syncDeleteCloud(){
+  if(!confirm('Delete your cloud copy and turn off sync here? This device keeps its data.')) return;
+  try{ const cfg=syncCfg(); await syncHttp('DELETE',cfg.url+'/sync/'+(await syncId(cfg.code))); }catch(e){ alert('Could not delete: '+(e&&e.message||e)); return; }
+  localStorage.removeItem('rhythm-sync-code'); setSyncStatus(''); await renderInstant();
+}
+async function syncCopy(){
+  const c=fmtCode(syncCfg().code);
+  try{ await navigator.clipboard.writeText(c); celebrate('Code copied'); }catch(e){ alert(c); }
+}
+function syncShow(){
+  const el=document.getElementById('syncCodeText'); if(!el) return;
+  const full=fmtCode(syncCfg().code);
+  el.dataset.shown = el.dataset.shown==='1' ? '0' : '1';
+  el.textContent = el.dataset.shown==='1' ? full : full.slice(0,-4).replace(/[a-z0-9]/g,'\u2022')+full.slice(-4);
+}
+function renderSyncCard(){
+  const cfg=syncCfg(), code=cfg.code;
+  const backup='<div class="reminder-row" style="margin:12px 0 0;gap:8px;"><button class="btn-secondary" style="flex:1;" data-rx="backup-export">Export backup</button><button class="btn-secondary" style="flex:1;" data-rx="backup-import">Import backup</button></div>';
+  const adv='<details style="margin-top:10px;"><summary class="note" style="cursor:pointer;">Advanced: sync server</summary><input class="edit-input" id="syncUrlInput" type="text" value="'+cfg.url+'" style="width:100%;margin-top:6px;"></details>';
+  if(!code){
+    return `<div class="reminder-card">
+      <div class="section-label" style="margin-bottom:10px;">Sync across devices</div>
+      <p class="note" style="margin-top:0;">Keep your phone and laptop the same. There is no login: a private sync code is the key. Anyone who has your code can read and change your data, so never share it. A friend must make their own code.</p>
+      <div style="display:grid;gap:8px;margin-top:10px;">
+        <button class="btn-primary" data-rx="sync-create">Create a new sync code</button>
+        <input class="edit-input" id="syncCodeInput" type="text" placeholder="or paste the code from your other device" autocapitalize="off" autocomplete="off">
+        <button class="btn-secondary" data-rx="sync-connect">Connect with this code</button>
+      </div>${adv}${backup}</div>`;
+  }
+  const full=fmtCode(code), masked=full.slice(0,-4).replace(/[a-z0-9]/g,'\u2022')+full.slice(-4);
+  return `<div class="reminder-card">
+    <div class="section-label" style="margin-bottom:10px;">Sync across devices</div>
+    <p class="note" style="margin-top:0;">Sync is on. Type this code on your other device to connect it. Keep it private.</p>
+    <div id="syncCodeText" data-shown="0" style="font-family:'Space Grotesk';letter-spacing:.04em;margin:8px 0;">${masked}</div>
+    <div class="note" id="syncStatus" style="margin:0 0 10px;">${window.__syncStatus||''}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <button class="btn-primary" data-rx="sync-now">Sync now</button>
+      <button class="btn-secondary" data-rx="sync-show">Show / hide code</button>
+      <button class="btn-secondary" data-rx="sync-copy">Copy code</button>
+      <button class="btn-secondary" data-rx="sync-off">Turn off here</button>
+    </div>
+    <button class="btn-secondary" style="width:100%;margin-top:8px;" data-rx="sync-delete">Delete my cloud copy</button>
+    ${adv}${backup}</div>`;
+}
+function initSync(){
+  entryDaySnap=snapshotEntries(); syncReady=true;
+  if(syncCfg().code) syncNow();
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) syncNow(); });
+  window.addEventListener('online',()=>syncNow());
+  setInterval(()=>{ if(!document.hidden) syncNow(); },90000);
+}
+
 function initRhythmEvents(){
   document.addEventListener('click', ev=>{
     const el = ev.target.closest && ev.target.closest('[data-rx]');
@@ -2870,6 +3108,15 @@ function initRhythmEvents(){
     else if(a==='load-mbbs-plan') loadMbbsPlan();
     else if(a==='load-thor-plan') loadThorPlan();
     else if(a==='year-cell'){ selectedCalDate = el.dataset.date; calMonth = new Date(el.dataset.date+'T00:00:00'); activeTab = 'calendar'; render(); }
+    else if(a==='sync-create') syncCreate();
+    else if(a==='sync-connect') syncConnectFromInput();
+    else if(a==='sync-now') syncNow();
+    else if(a==='sync-off') syncOff();
+    else if(a==='sync-delete') syncDeleteCloud();
+    else if(a==='sync-copy') syncCopy();
+    else if(a==='sync-show') syncShow();
+    else if(a==='backup-export') exportBackup();
+    else if(a==='backup-import') importBackupPick();
     else if(a==='cam-learn') camLearn();
     else if(a==='cam-undo') camUndo();
     else if(a==='cam-count') camCount(el.dataset.kind, parseInt(el.dataset.d,10)||0);
@@ -4813,6 +5060,7 @@ async function renderReminders(){
         ${subjects.map(s=>`<button class="btn-secondary" data-action="reset-subject" data-id="${s.id}">Reset ${s.name}</button>`).join('') || '<span class="note" style="margin:0;">No subjects yet.</span>'}
       </div>
     </div>
+    ${renderSyncCard()}
     <div class="reminder-card">
       <div class="section-label" style="margin-bottom:10px;">Starter plans</div>
       <p class="note" style="margin-top:0;">One tap sets each one up. Everything else you saved stays untouched.</p>
@@ -6304,6 +6552,7 @@ function forceSetupStartupFlag(){
     initTabSwipe();
     initRhythmEvents();
     xpCheck();
+    initSync();
     scheduleReminderCheck();
   }catch(error){
     console.error('Daily Rhythm startup non-fatal error:',error);
